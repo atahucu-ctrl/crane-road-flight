@@ -1,5 +1,11 @@
 # CRANE ROAD: 30 Wings Through the Stormbreak to Ring 09
 
+[![make.fun bounty](https://make.fun/badge/best-flight-game-20261220-1200.svg)](https://make.fun/bounty/best-flight-game-20261220-1200)
+[![rank](https://make.fun/badge/best-flight-game-20261220-1200/atahucu-ctrl/crane-road-flight/rank.svg)](https://make.fun/bounty/best-flight-game-20261220-1200)
+[![reward](https://make.fun/badge/best-flight-game-20261220-1200/atahucu-ctrl/crane-road-flight/reward.svg)](https://make.fun/bounty/best-flight-game-20261220-1200)
+
+Entered in the [make.fun best flight game bounty](https://make.fun/bounty/best-flight-game-20261220-1200).
+
 A deterministic one-file browser flight game. Lead a rear-chase V-formation of 30 cranes toward the giant Ring 09, between a storm wall and a sunbreak.
 
 ## Play
