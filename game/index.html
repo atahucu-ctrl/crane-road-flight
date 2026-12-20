@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CRANE ROAD: 30 Wings Through the Stormbreak to Ring 09</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#07111f;color:#fff;font-family:Inter,system-ui,Arial,sans-serif;overflow:hidden}
+#wrap{position:relative;width:100vw;height:100vh;background:#07111f}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#hud{position:absolute;top:14px;right:18px;text-align:right;text-shadow:0 3px 18px #000;pointer-events:none}
+#score{font-size:clamp(54px,9vw,118px);line-height:.85;font-weight:950;letter-spacing:-.06em}
+#sub{font-size:clamp(15px,2vw,24px);font-weight:800;letter-spacing:.14em}
+#chips{position:absolute;top:14px;left:14px;display:flex;gap:7px;flex-wrap:wrap;max-width:58vw}
+.chip{background:rgba(3,15,30,.72);border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:7px 11px;font-size:13px;font-weight:800;backdrop-filter:blur(5px)}
+.chip b{color:#ffd166}
+#panel{position:absolute;left:14px;bottom:14px;width:min(378px,40vw);background:rgba(3,13,27,.78);border:1px solid rgba(255,255,255,.28);border-radius:18px;padding:12px 14px;backdrop-filter:blur(8px)}
+#panel h1{font-size:clamp(22px,3vw,38px);line-height:.95;margin:0 0 7px;letter-spacing:-.03em}
+#panel p{margin:5px 0;color:#dbeafe;font-size:14px;line-height:1.35}
+#race{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}#race td{padding:3px 4px;border-top:1px solid rgba(255,255,255,.16)}
+#race td:last-child{text-align:right;font-weight:900;color:#ffd166}
+#panel.playing p{display:none}#panel.playing h1{font-size:24px}#panel.playing{width:min(330px,36vw)}
+button{background:#ffd166;color:#172033;border:0;border-radius:999px;padding:11px 18px;font-weight:950;font-size:16px;cursor:pointer;margin-top:9px}
+button:hover{background:#fff}
+#keys{position:absolute;right:16px;bottom:14px;background:rgba(3,13,27,.72);padding:10px 13px;border-radius:14px;font-size:13px;font-weight:750;text-align:right;line-height:1.5}
+#papi{position:absolute;right:18px;top:34%;display:flex;gap:6px;align-items:center;background:rgba(0,0,0,.45);padding:8px;border-radius:999px}
+.lamp{width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 0 14px #fff}.lamp.red{background:#ff3355;box-shadow:0 0 14px #ff3355}
+#papi span{font-size:11px;font-weight:950;letter-spacing:.12em;margin-right:3px}
+#msg{position:absolute;left:50%;top:16%;transform:translateX(-50%);font-size:clamp(28px,5vw,64px);font-weight:950;text-shadow:0 4px 24px #000;letter-spacing:-.03em;text-align:center;pointer-events:none}
+@media(max-width:760px){#panel{width:62vw}#keys{display:none}#chips{max-width:52vw}.chip{font-size:11px;padding:5px 8px}}
+</style></head><body><div id="wrap">
+<canvas id="c" width="1280" height="720" aria-label="Crane Road flight game"></canvas>
+<div id="chips"></div>
+<div id="hud"><div id="score">0</div><div id="sub">LEG 1/12 · STAGE 1/24</div></div>
+<div id="papi"><span>PAPI 09</span><i class="lamp"></i><i class="lamp"></i><i class="lamp red"></i><i class="lamp red"></i></div>
+<div id="msg"></div>
+<div id="inst" style="position:absolute;right:16px;bottom:96px;background:rgba(3,13,27,.78);border:1px solid rgba(255,215,130,.55);border-radius:16px;padding:9px 16px;text-align:right;text-shadow:0 2px 10px #000"><div id="alt" style="font-size:40px;font-weight:950;line-height:1;letter-spacing:-.02em">4,250 FT</div><div id="spd" style="font-size:21px;font-weight:900;color:#ffd166">SPD 142 KT · HDG 090°</div></div>
+<section id="panel">
+<h1>CRANE ROAD</h1>
+<p><b>30 wings. One stormbreak. Ring 09 ahead.</b> Lead the V through 12 legs and 24 stages. Thread rings, drop feed with <b>SPACE</b>, ride the sunbreak, dodge storm fronts.</p>
+<p id="counts"></p>
+<table id="race" aria-label="Rival race table"></table>
+<button id="start">▶ TAKE OFF</button>
+</section>
+<div id="keys">←↑↓→ / WASD steer · SPACE feed-drop<br>Mouse / touch drag · P pause · R restart<br>1 Codex · 2 Feats · 3 Radio · 4 Front chart</div>
+</div>
+<script>
+"use strict";
+// Deterministic seeded world: same route, rivals, weather and scoring every run.
+let seed=20261220; const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
+const pick=a=>a[Math.floor(rnd()*a.length)];
+const LEGS=Array.from({length:12},(_,i)=>({n:i+1,name:pick(["Saltmarsh","Cinder Coast","Amber Steppe","Frost Fen","Lantern Delta","Ember Ridge","Quiet Estuary","Thunder Shelf","Moss Canyon","Aurora Flats","Glass Lagoon","Runway 09"]),wind:Math.round(rnd()*38-19),temp:Math.round(rnd()*24-4)}));
+const STAGES=Array.from({length:24},(_,i)=>({n:i+1,leg:Math.floor(i/2)+1,gate:i%2?"Feed Drop":"Ring Gate"}));
+const WAYPOINTS=Array.from({length:108},(_,i)=>({id:"WP-"+String(i+1).padStart(3,"0"),x:Math.round(rnd()*100),y:Math.round(rnd()*100),leg:i%12+1}));
+const CRANES=Array.from({length:30},(_,i)=>{const side=i===0?0:(i%2?1:-1),rank=Math.ceil(i/2);return{id:i,name:i===0?"YOU · Lead Crane":"Crane "+String(i+1).padStart(2,"0"),side,rank,phase:rnd()*6.28,shade:.72+rnd()*.28}});
+const FEATS=Array.from({length:72},(_,i)=>pick(["Perfect Ring","Storm Skimmer","Feed Angel","Tailwind Ace","PAPI Locked","V Unbroken","Sunbreak Rider","Low Pass Legend"])+" "+(Math.floor(i/8)+1));
+const CODEX=Array.from({length:48},(_,i)=>pick(["Whooping crane","Storm front","Thermal lift","Runway PAPI","V-formation drag","Wetland stopover","Crosswind crab","Dawn chorus"])+" — field note "+(i+1));
+const RADIO=Array.from({length:192},(_,i)=>pick(["Tower: winds aloft easing.","Lead: hold the V.","Scout: sunbreak opening starboard.","Tower: Ring 09 in sight.","Medic: formation steady.","Scout: front wall thinning."])+" ["+(i+1)+"]");
+const STOPOVERS=Array.from({length:32},(_,i)=>pick(["Reedbed","Salt Pan","Pine Roost","Mudflat","Lagoon","Meadow"])+" Stopover "+(i+1));
+const FRONTS=Array.from({length:4},(_,i)=>({name:["Cold Wall","Rain Blade","Hail Curtain","Crosswind Shear"][i],power:18+i*9,x:.18+i*.2}));
+const RIVALS=Array.from({length:16},(_,i)=>({name:pick(["Kestrel","Albatross","Merlin","Osprey","Harrier","Swift","Falcon","Condor"])+" "+(i+1),pace:.82+rnd()*.34,prog:rnd()*8}));
+const REFITS=Array.from({length:24},(_,i)=>pick(["Carbon feather","Storm visor","Feed harness","Thermal map","Light tracker","Rain shell"])+" Mk."+(Math.floor(i/6)+1));
+const cv=document.getElementById("c"),ctx=cv.getContext("2d"),W=1280,H=720;
+const $=id=>document.getElementById(id);
+$("counts").textContent=`${LEGS.length} legs · ${STAGES.length} stages · ${WAYPOINTS.length} waypoints · ${CRANES.length} cranes · ${FEATS.length} feats · ${CODEX.length} codex · ${RADIO.length} radio · ${STOPOVERS.length} stopovers · ${FRONTS.length} fronts · ${RIVALS.length} rivals · ${REFITS.length} refits`;
+$("chips").innerHTML=LEGS.slice(0,6).map(l=>`<span class="chip">L${l.n} ${l.name} <b>${l.wind>0?"+":""}${l.wind}kt ${l.temp}°</b></span>`).join("");
+let mode="cover",t=0,score=0,stamina=100,stage=0,px=640,py=305,vx=0,vy=0,keys={},feed=8,hits=0,rings=0,drops=0,msgUntil=0,view="";
+let ring={x:640,y:300,r:72,z:1},front={x:250,w:150,v:1.1},target={x:900,y:640,r:54},dropped=null,last=performance.now();
+function reset(){seed=20261220;mode="play";t=0;score=0;stamina=100;stage=0;px=640;py=430;vx=vy=0;feed=8;hits=rings=drops=0;ring={x:640,y:300,r:72,z:1};front={x:250,w:150,v:1.1};target={x:900,y:640,r:54};dropped=null;RIVALS.forEach((r,i)=>r.prog=i*.4);say("LEG 1 · "+LEGS[0].name.toUpperCase());$("start").textContent="↻ RESTART FLIGHT";$("panel").classList.add("playing")}
+function say(s){$("msg").textContent=s;msgUntil=performance.now()+2200}
+$("start").onclick=reset;
+addEventListener("keydown",e=>{keys[e.key.toLowerCase()]=true;if(e.key===" "){e.preventDefault();drop()}if(e.key.toLowerCase()==="r")reset();if(e.key.toLowerCase()==="p"&&mode!=="cover"){mode=mode==="pause"?"play":"pause";say(mode==="pause"?"PAUSED":"FLY")}if(["1","2","3","4"].includes(e.key))view=view===e.key?"":e.key});
+addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
+let drag=null;cv.addEventListener("pointerdown",e=>drag={x:e.clientX,y:e.clientY});addEventListener("pointerup",()=>drag=null);
+addEventListener("pointermove",e=>{if(!drag||mode!=="play")return;px+=(e.clientX-drag.x)*1.6;py+=(e.clientY-drag.y)*1.6;drag={x:e.clientX,y:e.clientY}});
+function drop(){if(mode!=="play"||feed<=0||dropped)return;feed--;dropped={x:px,y:py+35,vy:2};say("FEED AWAY · "+feed+" LEFT")}
+function nextStage(good,pts,label){score+=good?pts:0;stage++;feed=Math.min(12,feed+1);if(stage>=24)return finish(stamina>0&&score>=5200);ring={x:330+((stage*173)%620),y:220+((stage*97)%190),r:72,z:1};target={x:220+((stage*211)%840),y:632,r:54};if(stage%2===0)say("LEG "+(stage/2+1)+" · "+LEGS[stage/2].name.toUpperCase());else say(label)}
+function finish(win){mode=win?"win":"loss";score+=win?Math.round(stamina*18)+Math.max(0,900-hits*120):0;say(win?"🏆 WIN · RING 09 HOME":"LOSS · THE STORM PREVAILS");$("start").textContent="▶ FLY AGAIN"}
+let stageT=0,raceT=0;
+function crane(x,y,s,flap,lead,shade){
+ ctx.save();ctx.translate(x,y);ctx.scale(s,s);
+ const wing=Math.sin(flap)*22;
+ // trailing legs + tail (rear-chase view)
+ ctx.strokeStyle="rgba(20,28,40,.9)";ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-4,16);ctx.lineTo(-10,42);ctx.moveTo(5,16);ctx.lineTo(9,42);ctx.stroke();
+ ctx.fillStyle="#26344a";ctx.beginPath();ctx.moveTo(-11,16);ctx.lineTo(0,32);ctx.lineTo(12,16);ctx.closePath();ctx.fill();
+ // wings: broad, black-tipped, flapping
+ for(const d of[-1,1]){
+  const g=ctx.createLinearGradient(0,0,d*86,0);g.addColorStop(0,"#ffffff");g.addColorStop(.55,`rgb(${205*shade|0},${222*shade|0},${238*shade|0})`);g.addColorStop(.86,"#7d95b2");g.addColorStop(1,"#0d1626");
+  ctx.fillStyle=g;ctx.beginPath();ctx.moveTo(d*7,-8);
+  ctx.quadraticCurveTo(d*34,-46-wing,d*64,-34-wing);
+  ctx.quadraticCurveTo(d*48,-4-wing*.4,d*30,9);
+  ctx.quadraticCurveTo(d*17,13,d*7,7);ctx.closePath();ctx.fill();
+  ctx.strokeStyle="rgba(15,25,40,.4)";ctx.lineWidth=1.6;for(let f=0;f<3;f++){ctx.beginPath();ctx.moveTo(d*15,-2+f*5);ctx.quadraticCurveTo(d*36,-24-wing*.8+f*7,d*58,-30-wing+f*8);ctx.stroke()}
+ }
+ // body, long neck, head, red crown
+ const bg=ctx.createLinearGradient(0,-34,0,24);bg.addColorStop(0,"#ffffff");bg.addColorStop(1,"#c3d4e6");
+ ctx.fillStyle=bg;ctx.beginPath();ctx.ellipse(0,2,20,34,0,0,6.29);ctx.fill();
+ ctx.strokeStyle="#eef6ff";ctx.lineWidth=10;ctx.lineCap="round";ctx.beginPath();ctx.moveTo(0,-16);ctx.quadraticCurveTo(3,-34,0,-46);ctx.stroke();
+ ctx.fillStyle="#fff";ctx.beginPath();ctx.ellipse(0,-51,9.5,11.5,0,0,6.29);ctx.fill();
+ ctx.fillStyle="#e11d48";ctx.beginPath();ctx.ellipse(0,-57,6,4,0,0,6.29);ctx.fill();
+ ctx.fillStyle="#111827";ctx.beginPath();ctx.moveTo(-3,-46);ctx.lineTo(0,-34);ctx.lineTo(4,-46);ctx.closePath();ctx.fill();
+ if(lead){ctx.strokeStyle="#ffd166";ctx.lineWidth=3;ctx.setLineDash([7,6]);ctx.beginPath();ctx.ellipse(0,-8,34,52,0,0,6.29);ctx.stroke();ctx.setLineDash([])}
+ ctx.restore();
+}
+function cloud(x,y,s,dark){ctx.save();ctx.translate(x,y);ctx.scale(s,s);ctx.fillStyle=dark?"rgba(18,28,48,.88)":"rgba(255,244,214,.9)";for(const[cx,cy,r]of[[-55,8,42],[0,-14,58],[58,6,46],[15,18,52]]){ctx.beginPath();ctx.ellipse(cx,cy,r,r*.52,0,0,6.29);ctx.fill()}ctx.restore()}
+function draw(){
+ // --- cover scene: storm wall (left) vs sunbreak (right), full-bleed ---
+ let g=ctx.createLinearGradient(0,0,W,0);g.addColorStop(0,"#0b1830");g.addColorStop(.42,"#31506e");g.addColorStop(.68,"#e8a34c");g.addColorStop(1,"#ffe3a3");
+ ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ let sg=ctx.createRadialGradient(1010,150,10,1010,150,330);sg.addColorStop(0,"rgba(255,255,230,.98)");sg.addColorStop(.16,"rgba(255,205,92,.9)");sg.addColorStop(1,"rgba(255,170,60,0)");
+ ctx.fillStyle=sg;ctx.fillRect(560,0,720,560);
+ ctx.fillStyle="#fff7d6";ctx.beginPath();ctx.arc(1010,150,52,0,6.29);ctx.fill();
+ // storm wall diagonal + rain + lightning
+ ctx.fillStyle="rgba(8,17,36,.55)";ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(560,0);ctx.lineTo(390,H);ctx.lineTo(0,H);ctx.closePath();ctx.fill();
+ for(let i=0;i<9;i++)cloud(60+i*62+Math.sin(t*.2+i)*8,58+(i%3)*52,1.15,true);
+ for(let i=0;i<5;i++)cloud(760+i*118,72+(i%2)*58,.8,false);
+ ctx.strokeStyle="rgba(190,220,255,.5)";ctx.lineWidth=2;ctx.beginPath();
+ for(let i=0;i<90;i++){const x=(i*83+t*260)%620,y=(i*137+t*520)%620;ctx.moveTo(x,y);ctx.lineTo(x-9,y+24)}ctx.stroke();
+ if(Math.sin(t*1.7)>.965){ctx.strokeStyle="#fff3a6";ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(285,90);ctx.lineTo(245,205);ctx.lineTo(282,205);ctx.lineTo(225,345);ctx.stroke()}
+ // distant ridge + wetland ground
+ ctx.fillStyle="#27435f";ctx.beginPath();ctx.moveTo(0,505);for(let x=0;x<=W;x+=80)ctx.lineTo(x,470-Math.abs(Math.sin(x*.011))*78);ctx.lineTo(W,560);ctx.lineTo(0,560);ctx.closePath();ctx.fill();
+ g=ctx.createLinearGradient(0,535,0,H);g.addColorStop(0,"#7a6a3d");g.addColorStop(.45,"#3f6b4f");g.addColorStop(1,"#173d33");ctx.fillStyle=g;ctx.fillRect(0,535,W,185);
+ ctx.strokeStyle="rgba(160,230,255,.35)";for(let i=0;i<12;i++){ctx.beginPath();ctx.ellipse(90+i*105,585+(i%3)*42,58,9,0,0,6.29);ctx.stroke()}
+ // runway 09 in perspective, leading to the ring
+ ctx.fillStyle="#1c2735";ctx.beginPath();ctx.moveTo(560,535);ctx.lineTo(720,535);ctx.lineTo(880,H);ctx.lineTo(400,H);ctx.closePath();ctx.fill();
+ ctx.strokeStyle="#f8fafc";ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(560,535);ctx.lineTo(400,H);ctx.moveTo(720,535);ctx.lineTo(880,H);ctx.stroke();
+ ctx.fillStyle="#fff";for(let i=0;i<6;i++){const y=548+i*30,w=5+i*4;ctx.fillRect(640-w/2,y,w,15+i*3)}
+ ctx.save();ctx.translate(640,610);ctx.transform(1,0,-.18,.62,0,0);ctx.font="950 62px Arial";ctx.textAlign="center";ctx.fillStyle="rgba(255,255,255,.92)";ctx.fillText("09",0,24);ctx.restore();
+ // waypoint sparkles
+ ctx.fillStyle="rgba(255,255,255,.75)";WAYPOINTS.slice(0,36).forEach((w,i)=>{const x=(w.x*12.4+((t*22+i*37)%70))%W,y=120+w.y*3.4;ctx.fillRect(x,y,3,3)});
+ // storm front band (hazard)
+ if(mode==="play"||mode==="pause"){const fg=ctx.createLinearGradient(front.x-front.w,0,front.x+front.w,0);fg.addColorStop(0,"rgba(20,30,60,0)");fg.addColorStop(.5,"rgba(15,25,55,.62)");fg.addColorStop(1,"rgba(20,30,60,0)");ctx.fillStyle=fg;ctx.fillRect(front.x-front.w,70,front.w*2,500);ctx.fillStyle="#cbd5e1";ctx.font="900 15px Arial";ctx.textAlign="center";ctx.fillText("⚠ "+FRONTS[stage%4].name.toUpperCase(),front.x,122)}
+ // feed-drop target
+ if(mode==="play"){ctx.strokeStyle="#7CFC9A";ctx.lineWidth=5;ctx.beginPath();ctx.ellipse(target.x,target.y,target.r,target.r*.32,0,0,6.29);ctx.stroke();ctx.beginPath();ctx.ellipse(target.x,target.y,target.r*.55,target.r*.18,0,0,6.29);ctx.stroke();ctx.fillStyle="#dcfce7";ctx.font="950 16px Arial";ctx.textAlign="center";ctx.fillText("FEED DROP",target.x,target.y+6)}
+ if(dropped){ctx.fillStyle="#ffd166";ctx.beginPath();ctx.arc(dropped.x,dropped.y,13,0,6.29);ctx.fill();ctx.strokeStyle="#fff";ctx.lineWidth=3;ctx.beginPath();ctx.arc(dropped.x,dropped.y,19,0,6.29);ctx.stroke()}
+ // giant ring ahead (the destination / current gate)
+ const rr=mode==="cover"?178:ring.r;
+ ctx.save();ctx.shadowColor="#ffd166";ctx.shadowBlur=34;ctx.strokeStyle="#ffd166";ctx.lineWidth=17;ctx.beginPath();ctx.arc(ring.x,ring.y,rr,0,6.29);ctx.stroke();
+ ctx.strokeStyle="#fff7d6";ctx.lineWidth=5;ctx.beginPath();ctx.arc(ring.x,ring.y,rr-15,0,6.29);ctx.stroke();ctx.restore();
+ ctx.fillStyle="#fff";ctx.font="950 25px Arial";ctx.textAlign="center";ctx.fillText(mode==="cover"?"RING 09":"STAGE "+(stage+1)+" · "+STAGES[Math.min(stage,23)].gate.toUpperCase(),ring.x,ring.y-rr+42);
+ // --- 30-crane V-formation, rear-chase, scene-dominant ---
+ const bob=mode==="cover"?Math.sin(t*1.4)*12:0, cx=mode==="cover"?700:px, cy=(mode==="cover"?392:py)+bob;
+ const ordered=[...CRANES].sort((a,b)=>b.rank-a.rank);
+ for(const c of ordered){
+  const x=cx+c.side*c.rank*47+Math.sin(t*2+c.phase)*4, y=cy+c.rank*17.5+Math.sin(t*3.1+c.phase)*5;
+  if(x<-90||x>W+90||y>H+70)continue;
+  crane(x,y,.88+c.rank*.058,t*7+c.phase,c.id===0,c.shade);
+ }
+ // stamina bar + radio ticker
+ ctx.fillStyle="rgba(0,0,0,.5)";ctx.fillRect(440,694,400,14);ctx.fillStyle=stamina>35?"#4ade80":"#f43f5e";ctx.fillRect(442,696,396*Math.max(0,stamina)/100,10);
+ ctx.fillStyle="#fff";ctx.font="800 14px Arial";ctx.textAlign="center";ctx.fillText("STAMINA "+Math.ceil(Math.max(0,stamina))+" · FEED "+feed+" · RINGS "+rings+" · DROPS "+drops,640,690);
+ ctx.font="700 14px Arial";ctx.fillStyle="rgba(255,255,255,.88)";ctx.fillText("📻 "+RADIO[Math.floor(t/4)%192],640,668);
+ if(view)drawView();
+ if(mode==="win"||mode==="loss"){ctx.fillStyle="rgba(3,10,22,.45)";ctx.fillRect(0,0,W,H);ctx.fillStyle="#fff";ctx.font="950 82px Arial";ctx.textAlign="center";ctx.fillText(mode==="win"?"🏆 WIN":"LOSS",640,330);ctx.font="900 34px Arial";ctx.fillText("SCORE "+score+" · RINGS "+rings+"/24 · DROPS "+drops,640,385)}
+}
+function drawView(){
+ ctx.fillStyle="rgba(3,13,27,.88)";ctx.beginPath();ctx.roundRect(830,120,420,360,18);ctx.fill();ctx.strokeStyle="rgba(255,255,255,.4)";ctx.stroke();
+ ctx.fillStyle="#ffd166";ctx.font="950 24px Arial";ctx.textAlign="left";
+ const titles={"1":"CODEX · 48 NOTES","2":"FEATS · 72","3":"RADIO LOG · 192","4":"FRONT CHART · 4 FRONTS"};
+ ctx.fillText(titles[view],856,160);ctx.fillStyle="#e2e8f0";ctx.font="700 16px Arial";
+ if(view==="4"){FRONTS.forEach((f,i)=>{ctx.fillText(f.name+"  power "+f.power,856,205+i*62);ctx.fillStyle="#334155";ctx.fillRect(856,218+i*62,340,16);ctx.fillStyle=i%2?"#f43f5e":"#38bdf8";ctx.fillRect(856,218+i*62,340*f.power/72,16);ctx.fillStyle="#e2e8f0"})}
+ else{const src=view==="1"?CODEX:view==="2"?FEATS:RADIO;const off=(stage*3)%Math.max(1,src.length-9);src.slice(off,off+9).forEach((s,i)=>ctx.fillText("• "+s.slice(0,44),856,200+i*30))}
+ ctx.font="700 13px Arial";ctx.fillStyle="#94a3b8";ctx.fillText("press the number again to close",856,462);
+}
+function raceTable(){
+ const me={name:"YOU · Crane Road",prog:Math.min(100,stage/24*100+score/900)};
+ const rows=[me,...RIVALS.slice(0,7)].sort((a,b)=>b.prog-a.prog).slice(0,4);
+ $("race").innerHTML="<tr><td colspan='2'><b>🏁 RACE — TOP 4 OF 17</b></td></tr>"+rows.map((r,i)=>`<tr><td>${i+1}. ${r.name}</td><td>${r.prog.toFixed(1)}%</td></tr>`).join("");
+}
+function update(dt){
+ t+=dt;
+ if(mode==="play"){
+  stageT+=dt;
+  const ax=(keys.arrowright||keys.d?1:0)-(keys.arrowleft||keys.a?1:0), ay=(keys.arrowdown||keys.s?1:0)-(keys.arrowup||keys.w?1:0);
+  vx=(vx+ax*1500*dt)*Math.pow(.12,dt);vy=(vy+ay*1250*dt)*Math.pow(.12,dt);
+  px=Math.max(110,Math.min(1170,px+vx*dt));py=Math.max(150,Math.min(585,py+vy*dt));
+  front.x+=front.v*95*dt;if(front.x<170||front.x>1110)front.v*=-1;
+  const inFront=Math.abs(px-front.x)<front.w*.62&&py<560;
+  stamina-=dt*(inFront?6.5:.5);if(px>820&&!inFront)stamina=Math.min(100,stamina+dt*2.4); // sunbreak lift
+  if(inFront&&Math.sin(t*3)>.92)say("⚠ "+FRONTS[stage%4].name.toUpperCase()+" — BREAK RIGHT!");
+  RIVALS.forEach(r=>r.prog=Math.min(100,r.prog+r.pace*dt*1.55));
+  // ring approaches; judge on arrival
+  ring.r+=dt*34;
+  if(ring.r>=205){
+   const d=Math.hypot(px-ring.x,py-ring.y);
+   if(d<118){rings++;const pts=Math.round(420-d*1.7);say("◎ RING CLEAN +"+pts);stageT=0;nextStage(true,pts,"RING CLEAN")}
+   else{hits++;stamina-=6;say("✕ RING MISSED — STAMINA -6");stageT=0;nextStage(false,0,"RING MISSED")}
+  }
+  if(dropped){dropped.vy+=620*dt;dropped.y+=dropped.vy*dt;dropped.x+=vx*.25*dt;
+   if(dropped.y>=target.y){const d=Math.abs(dropped.x-target.x);
+    if(d<target.r){drops++;const pts=Math.round(330-d*2.2);score+=pts;stamina=Math.min(100,stamina+5);say("🎯 FEED DELIVERED +"+pts);target.x=220+((stage*307+drops*173)%840)}
+    else say("FEED MISSED THE WETLAND");
+    dropped=null}}
+  if(stamina<=0){stamina=0;finish(false)}
+  raceT+=dt;if(raceT>.3){raceT=0;raceTable()}
+ }
+ $("score").textContent=mode==="cover"?"30":score.toLocaleString("en-US");
+ $("sub").textContent=mode==="cover"?"30 CRANES · 12 LEGS · RING 09":`LEG ${Math.min(12,Math.floor(stage/2)+1)}/12 · STAGE ${Math.min(24,stage+1)}/24`;
+ const alt=Math.round(800+(585-py)*9),spd=Math.round(118+Math.hypot(vx,vy)/7+stage*1.5),hdg=((90+Math.round(vx/14))%360+360)%360;
+ $("alt").textContent=alt.toLocaleString("en-US")+" FT";
+ $("spd").textContent="SPD "+spd+" KT · HDG "+String(hdg).padStart(3,"0")+"°";
+ const whites=py<300?4:py<390?3:py<480?2:1;
+ document.querySelectorAll("#papi .lamp").forEach((el,i)=>el.className="lamp"+(i<whites?"":" red"));
+ if(performance.now()>msgUntil)$("msg").textContent="";
+}
+function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;if(mode!=="pause")update(dt);draw();requestAnimationFrame(loop)}
+raceTable();
+const shot=new URLSearchParams(location.search).get("shot");
+if(shot==="play"){reset();stage=7;score=3840;stamina=82;rings=6;drops=3;feed=6;px=760;py=360;ring={x:700,y:285,r:168,z:1};target={x:815,y:640,r:54};dropped={x:785,y:515,vy:0};say("LEG 4 · EMBER RIDGE")}
+if(shot==="end"){reset();stage=23;score=9120;stamina=64;rings=21;drops=9;finish(true)}
+if(shot==="chart"){reset();stage=11;score=5210;view="4";px=700;py=380;ring={x:660,y:290,r:150,z:1}}
+raceTable();requestAnimationFrame(loop);
+</script>
+</body></html>
